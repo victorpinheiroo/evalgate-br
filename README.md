@@ -74,7 +74,7 @@ own pipeline answers). See [suite.py](src/evalgate/suite.py).
 dev = ["evalgate-br"]
 
 [tool.uv.sources]
-evalgate-br = { git = "https://github.com/victorpinheiroo/evalgate-br", tag = "v0.2.0" }
+evalgate-br = { git = "https://github.com/victorpinheiroo/evalgate-br", tag = "v0.3.0" }
 ```
 
 Then, from the project's directory: `uv run evalgate run --suite package.module:Class --all-models`.

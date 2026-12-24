@@ -77,11 +77,15 @@ def test_cli_uses_the_latest_main_run_and_returns_the_gate_code(store, tmp_path,
     write(store, "other", "0" * 10, model="m/y")
     write(store, "bad", "0" * 6 + "1" * 4, "pr")
     write(store, "good", "0" + "1" * 9, "pr")
-    write(store, "alone", "1", "pr", model="m/z")
+    write(store, "alone", "1", "pr", suite="t@1")
+    write(store, "swap", "1" * 10, "pr", model="m/z")
     out = tmp_path / "c.md"
     assert main(["diff", "main", "bad", "--markdown", str(out), *db]) == 1
     assert "10/10" in out.read_text(encoding="utf-8")
     assert main(["diff", "main", "good", *db]) == 0
+    capsys.readouterr()
+    assert main(["diff", "main", "swap", *db]) == 0  # against the newest main run, m/y
+    assert "The model changed: m/y -> m/z." in capsys.readouterr().out
     assert main(["diff", "main", "alone", *db]) == 2
     assert "no baseline" in capsys.readouterr().out
 

@@ -90,6 +90,8 @@ def compare(
     notes = []
     if base["suite"] != head["suite"]:
         notes.append(f"The golden set or its scoring changed: {base['suite']} -> {head['suite']}.")
+    if base["model"] != head["model"]:
+        notes.append(f"The model changed: {base['model']} -> {head['model']}.")
     if missing:
         notes.append(f"No verdict in the new run: {', '.join(missing)}.")
     old, new = json.loads(base["prompts"] or "{}"), json.loads(head["prompts"] or "{}")

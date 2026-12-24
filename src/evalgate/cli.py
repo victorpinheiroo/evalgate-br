@@ -28,11 +28,11 @@ def report(store: Store, base: str, head_id: str, alpha: float, out: Path | None
     if base not in {r["run_id"] for r in store.runs()}:
         head, label = store.run(head_id), base
         name = head["suite"].partition("@")[0]
-        base = store.latest(name, head["model"], label)
+        base = store.latest(name, label, head["model"])
         if base is None:
             text = (
                 f"<!-- evalgate:{name} -->\n### evalgate: {name}, **no baseline**\n\n"
-                f"No run labelled `{label}` for `{head['model']}` to compare with.\n"
+                f"No run labelled `{label}` to compare with.\n"
             )
             status = "inconclusive"
     if base is not None:
@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--limit", type=int)
     ls = sub.add_parser("runs", help="list recorded runs")
     d = sub.add_parser("diff", help="paired comparison of two runs; the exit code is the gate")
-    d.add_argument("base", help="run id, or a label such as main: its latest run for HEAD's model")
+    d.add_argument("base", help="run id, or a label such as main: its latest run")
     d.add_argument("head", help="run id")
     gt = sub.add_parser("gate", help="run a suite and compare it with the baseline (for CI)")
     gt.add_argument("--suite", required=True, help="module:Class")

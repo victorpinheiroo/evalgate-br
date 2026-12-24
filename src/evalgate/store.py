@@ -119,13 +119,17 @@ class Store:
             raise KeyError(f"no run {run_id} in {self.path}")
         return row
 
-    def latest(self, suite_name: str, model: str, label: str) -> str | None:
-        """Newest run of a suite (any version) for a model and label: the gate's baseline."""
+    def latest(self, suite_name: str, label: str, model: str) -> str | None:
+        """The gate's baseline: newest run of a suite (any version) with this label.
+
+        A run of the same model wins. Without one, the pull request is swapping the model, and it
+        is compared with whatever model the label last ran.
+        """
         with closing(self._conn()) as c:
             row = c.execute(
-                "SELECT run_id FROM runs WHERE suite LIKE ? || '@%' AND model = ? AND label = ? "
-                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                (suite_name, model, label),
+                "SELECT run_id FROM runs WHERE suite LIKE ? || '@%' AND label = ? "
+                "ORDER BY model = ? DESC, created_at DESC, rowid DESC LIMIT 1",
+                (suite_name, label, model),
             ).fetchone()
         return row["run_id"] if row else None
 
