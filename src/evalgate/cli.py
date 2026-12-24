@@ -17,25 +17,31 @@ import os
 import sys
 from pathlib import Path
 
-from evalgate.diff import ALPHA, EXIT, compare, markdown
+from evalgate.diff import ALPHA, EXIT, RETRY, compare, markdown
 from evalgate.providers import all_models
 from evalgate.runner import DB, load_suite, run
 from evalgate.store import Store
 
 
-def report(store: Store, base: str, head_id: str, alpha: float, out: Path | None) -> int:
-    """Compare, print, optionally write the comment. `base` is a run id or a label."""
-    if base not in {r["run_id"] for r in store.runs()}:
-        head, label = store.run(head_id), base
-        name = head["suite"].partition("@")[0]
-        base = store.latest(name, label, head["model"])
-        if base is None:
-            text = (
-                f"<!-- evalgate:{name} -->\n### evalgate: {name}, **no baseline**\n\n"
-                f"No run labelled `{label}` to compare with.\n"
-            )
-            status = "inconclusive"
-    if base is not None:
+def baseline(store: Store, base: str, head_id: str) -> str | None:
+    """`base` is a run id, or a label whose latest run is wanted."""
+    if base in {r["run_id"] for r in store.runs()}:
+        return base
+    head = store.run(head_id)
+    return store.latest(head["suite"].partition("@")[0], base, head["model"])
+
+
+def report(store: Store, label: str, head_id: str, alpha: float, out: Path | None) -> int:
+    """Compare, print, optionally write the comment."""
+    base = baseline(store, label, head_id)
+    if base is None:
+        name = store.run(head_id)["suite"].partition("@")[0]
+        text = (
+            f"<!-- evalgate:{name} -->\n### evalgate: {name}, **no baseline**\n\n"
+            f"No run labelled `{label}` to compare with.\n"
+        )
+        status = "inconclusive"
+    else:
         result = compare(store, base, head_id, alpha)
         text, status = markdown(result), result.status
     print(text)
@@ -50,7 +56,13 @@ def gate(a: argparse.Namespace) -> int:
     if res.errors:  # free tiers drop requests: one more try for the cases that errored
         res = run(suite, a.model, a.label, db=a.db)
     print(f"{res.correct}/{res.total} correct, {res.errors} errors (run {res.run_id})")
-    return report(Store(a.db), a.baseline, res.run_id, a.alpha, a.markdown)
+    store = Store(a.db)
+    base = baseline(store, a.baseline, res.run_id)
+    broke = set(compare(store, base, res.run_id).critical) if base else set()
+    if broke:
+        print(f"asking {len(broke)} critical case(s) again: {', '.join(sorted(broke))}")
+        run(suite, a.model, f"{a.label}-{RETRY}", db=a.db, only=broke, attempt=RETRY)
+    return report(store, a.baseline, res.run_id, a.alpha, a.markdown)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -64,6 +76,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--provider", help="with --all-models: only this provider")
     r.add_argument("--label")
     r.add_argument("--limit", type=int)
+    r.add_argument(
+        "--repeat", type=int, help="N independent runs without cache, to measure the noise"
+    )
     ls = sub.add_parser("runs", help="list recorded runs")
     d = sub.add_parser("diff", help="paired comparison of two runs; the exit code is the gate")
     d.add_argument("base", help="run id, or a label such as main: its latest run")
@@ -102,9 +117,11 @@ def main(argv: list[str] | None = None) -> int:
     suite = load_suite(a.suite)
     models = a.model or all_models(a.provider)
     failed = 0
-    for m in models:
+    attempts = [f"r{i + 1}" for i in range(a.repeat)] if a.repeat else [None]
+    jobs = [(m, n) for m in models for n in attempts]
+    for m, n in jobs:
         try:
-            res = run(suite, m, a.label, db=a.db, limit=a.limit)
+            res = run(suite, m, a.label, db=a.db, limit=a.limit, attempt=n)
         except Exception as e:  # one provider down must not stop the others
             print(f"{m}: FAILED {type(e).__name__}: {e}", file=sys.stderr)
             failed += 1
@@ -113,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{m}: {res.correct}/{res.total} correct, {res.errors} errors "
             f"(ran {res.ran}, run {res.run_id})"
         )
-    return 1 if failed == len(models) else 0
+    return 1 if failed == len(jobs) else 0
 
 
 if __name__ == "__main__":

@@ -22,6 +22,9 @@ class Case:
     input: str
     target: Any
     meta: dict = field(default_factory=dict)
+    # A behaviour that must not break even once (asking back, declining): too few cases to reach
+    # statistical significance. See docs/adr/0002-critical-cases.md.
+    critical: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,8 @@ class PromptSuite(Suite, Protocol):
 
 
 class PipelineSuite(Suite, Protocol):
+    fresh: bool  # set by evalgate: when True, `solve` must bypass the project's response cache
+
     async def solve(self, case: Case, model_id: str) -> Any:
         """Run the project's pipeline for `case` with `model_id`; return what `score` reads.
 

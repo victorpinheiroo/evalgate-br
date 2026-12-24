@@ -1,6 +1,6 @@
 [project]
 name = "evalgate-br"
-version = "0.3.0"
+version = "0.4.0"
 description = "Free-model leaderboard for Portuguese-language data tasks, and a CI gate that blocks a pull request when a prompt change makes things measurably worse."
 requires-python = ">=3.11"
 dependencies = [

@@ -6,6 +6,10 @@ breaks among b + c flips if each flip were a coin toss.
 
 The gate's question has a direction ("is this pull request worse?"), so the test is one-sided. At
 alpha 0.05 it takes at least 5 breaks with nothing fixed: 2 flips out of 60 are noise.
+
+That test cannot see a behaviour covered by 4 cases disappear. Cases marked critical follow a
+second rule: one that breaks is asked again, and failing twice blocks. The second attempt is a run
+of its own, "<run id>-retry".
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from typing import Literal
 from evalgate.store import Store
 
 ALPHA = 0.05
+RETRY = "retry"  # attempt name of the second try
 MAX_MISSING = 0.05  # share of the baseline's cases without a verdict in the new run
 Z = 1.959964
 
@@ -49,6 +54,7 @@ class Diff:
     head_correct: int
     broke: list[tuple[str, str, str]]  # (case, base answer, head answer)
     fixed: list[tuple[str, str, str]]
+    critical: dict[str, bool | None]  # critical cases that broke -> passed the second attempt?
     missing: list[str]  # baseline cases with no verdict in the new run
     p: float
     ci: tuple[float, float]
@@ -79,10 +85,26 @@ def compare(
         ]
 
     broke, fixed = flips(1), flips(0)
+
+    def is_critical(row) -> bool:
+        return bool(json.loads(row["meta"] or "{}").get("critical"))
+
+    retried = store.results(f"{head_id}-{RETRY}")
+    critical = {}
+    for case, *_ in broke:
+        if is_critical(h[case]) or is_critical(b[case]):
+            again = retried[case]["correct"] if case in retried else None
+            critical[case] = None if again is None else bool(again)
+
     p = mcnemar_worse(len(broke), len(fixed))
-    if p < alpha:
+    if p < alpha or False in critical.values():
         status: Status = "regression"  # already proven on the cases that did run
-    elif not both or len(missing) > max_missing * len(b):
+    elif (
+        not both
+        or len(missing) > max_missing * len(b)
+        or None in critical.values()
+        or any(is_critical(b[i]) for i in missing)
+    ):
         status = "inconclusive"
     else:
         status = "pass"
@@ -107,6 +129,7 @@ def compare(
         head_correct=sum(h[i]["correct"] for i in both),
         broke=broke,
         fixed=fixed,
+        critical=critical,
         missing=missing,
         p=p,
         ci=difference_ci(len(broke), len(fixed), len(both)),
@@ -118,8 +141,11 @@ def compare(
 HEADLINE = {
     "pass": "no significant regression",
     "regression": "**significant regression, blocked**",
-    "inconclusive": "**inconclusive: too many cases without a verdict**",
+    "inconclusive": "**inconclusive: cases without a verdict**",
 }
+
+
+SECOND = {False: "**failed twice**", True: "passed the second try", None: "not asked again"}
 
 
 def _cell(text: str) -> str:
@@ -148,8 +174,12 @@ def markdown(d: Diff) -> str:
     ]
     if d.broke or d.fixed:
         out += ["", "| case | flip | baseline | this change |", "| --- | --- | --- | --- |"]
-        for kind, rows in (("broke", d.broke), ("fixed", d.fixed)):
-            out += [f"| {i} | {kind} | {_cell(x)} | {_cell(y)} |" for i, x, y in rows]
+        for i, x, y in d.broke:
+            kind = f"broke, critical: {SECOND[d.critical[i]]}" if i in d.critical else "broke"
+            out.append(f"| {i} | {kind} | {_cell(x)} | {_cell(y)} |")
+        out += [f"| {i} | fixed | {_cell(x)} | {_cell(y)} |" for i, x, y in d.fixed]
+    if d.critical:
+        out += ["", "A critical case that fails twice in a row blocks on its own."]
     if d.notes:
         out += ["", *(f"- {n}" for n in d.notes)]
     return "\n".join(out) + "\n"

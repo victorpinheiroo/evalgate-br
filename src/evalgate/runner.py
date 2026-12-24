@@ -79,7 +79,8 @@ def _scorer_for(suite: Suite, by_id: dict[str, Case], store: Store, rid: str):
             latency = v.latency_ms
             if latency is None and state.output.time is not None:
                 latency = int(state.output.time * 1000)
-            store.record(rid, case.id, v.correct, v.score, v.answer, None, latency, v.detail)
+            detail = v.detail | {"critical": case.critical}
+            store.record(rid, case.id, v.correct, v.score, v.answer, None, latency, detail)
             return Score(
                 value=1.0 if v.correct else 0.0,
                 answer=v.answer,
@@ -116,16 +117,20 @@ def run(
     db: Path = DB,
     limit: int | None = None,
     project_dir: Path | None = None,
+    only: set[str] | None = None,
+    attempt: str | None = None,
 ) -> RunResult:
+    """`attempt` names an independent repetition: its own run, every case asked again, no cache."""
     s = spec(model_id)
     prepare(model_id)
     prompts = suite.prompts()
     sha = git_sha(project_dir)
-    rid = run_id_for(suite, model_id, sha, prompts)
+    rid = run_id_for(suite, model_id, sha, prompts) + (f"-{attempt}" if attempt else "")
+    suite.fresh = attempt is not None
     store = Store(db)
     store.ensure_run(rid, f"{suite.name}@{suite.version}", model_id, sha, prompts, label)
 
-    cases = suite.cases()[:limit] if limit else suite.cases()
+    cases = [c for c in suite.cases() if only is None or c.id in only][:limit]
     by_id = {c.id: c for c in cases}
     todo = [c for c in cases if c.id not in store.done_cases(rid)]
     if todo:
@@ -142,7 +147,7 @@ def run(
         solvers = (
             [_pipeline_solver(suite, model_id)]
             if is_pipeline
-            else [system_message(suite.system), generate(cache=True)]
+            else [system_message(suite.system), generate(cache=not suite.fresh)]
         )
         task = Task(
             dataset=samples,

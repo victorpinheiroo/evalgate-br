@@ -5,14 +5,19 @@ import pytest
 from evalgate.cli import main
 from evalgate.diff import compare, difference_ci, markdown, mcnemar_worse
 from evalgate.store import Store
+from evalgate.suite import Case, Verdict
 
 
-def write(store, run_id, verdicts, label="main", suite="s@1", model="m/x", prompts=None):
+def write(
+    store, run_id, verdicts, label="main", suite="s@1", model="m/x", prompts=None, critical=()
+):
     """verdicts: "1" right, "0" wrong, "e" provider error, one character per case."""
     store.ensure_run(run_id, suite, model, "abc", prompts, label)
     for i, v in enumerate(verdicts):
         correct = None if v == "e" else v == "1"
-        store.record(run_id, f"c{i:02}", correct, None, f"a{v}", "429" if v == "e" else None, 1)
+        error = "429" if v == "e" else None
+        meta = {"critical": i in critical}
+        store.record(run_id, f"c{i:02}", correct, None, f"a{v}", error, 1, meta)
 
 
 @pytest.fixture
@@ -103,3 +108,72 @@ def test_gate_runs_then_compares_with_main(tmp_path, monkeypatch):
     for c in NcmSuite().cases()[:6]:
         db.record("m", c.id, True, 1.0, "x", None, 1)
     assert main(gate) == 1 and "blocked" in (tmp_path / "c.md").read_text()
+
+
+def test_a_critical_case_blocks_only_when_it_fails_twice(store):
+    write(store, "base", "1" * 40)  # recorded before the flag existed
+    write(store, "head", "00" + "1" * 38, "pr", critical={0})
+    assert compare(store, "base", "head").status == "inconclusive"  # never asked again
+    write(store, "head-retry", "0", "pr-retry", critical={0})
+    d = compare(store, "base", "head")
+    assert d.status == "regression" and d.critical == {"c00": False} and d.p > 0.05
+    assert "| c00 | broke, critical: **failed twice** | a1 | a0 |" in markdown(d)
+    assert "| c01 | broke | a1 | a0 |" in markdown(d)
+
+    write(store, "noisy", "0" + "1" * 39, "pr", critical={0})
+    write(store, "noisy-retry", "1", "pr-retry", critical={0})
+    assert compare(store, "base", "noisy").status == "pass"
+
+
+def test_a_critical_case_without_a_verdict_is_inconclusive(store):
+    write(store, "base", "1" * 40, critical={0})
+    write(store, "head", "e" + "1" * 39, "pr", critical={0})
+    assert compare(store, "base", "head").status == "inconclusive"
+    write(store, "retry-down", "0" + "1" * 39, "pr", critical={0})
+    write(store, "retry-down-retry", "e", "pr-retry", critical={0})
+    assert compare(store, "base", "retry-down").status == "inconclusive"
+
+
+class Flaky:
+    """One critical case that fails on the attempts listed; remembers when it had to be fresh."""
+
+    name, version = "flaky", "1"
+
+    def __init__(self, fails):
+        self.fails, self.asked = fails, []
+
+    def prompts(self):
+        return {}
+
+    def cases(self):
+        return [Case(f"c{i:02}", "x", "x", critical=i == 0) for i in range(20)]
+
+    async def solve(self, case, model_id):
+        if case.id == "c00":
+            self.asked.append(self.fresh)
+            return "no" if len(self.asked) in self.fails else "x"
+        return "x"
+
+    def score(self, case, output):
+        return Verdict(output == case.target, 0.0, output)
+
+
+@pytest.mark.parametrize(("fails", "code"), [({1, 2}, 1), ({1}, 0)])
+def test_gate_asks_a_broken_critical_case_again_without_cache(tmp_path, monkeypatch, fails, code):
+    monkeypatch.chdir(tmp_path)
+    suite = Flaky(fails)
+    monkeypatch.setattr("evalgate.cli.load_suite", lambda path: suite)
+    write(Store(tmp_path / "runs" / "runs.sqlite"), "m", "1" * 20, suite="flaky@1")
+    gate = ["gate", "--suite", "x:Y", "--model", "mockllm/model", "--label", "pr-1"]
+    assert main(gate) == code
+    assert suite.asked == [False, True]  # 20 cases once, then only c00, bypassing caches
+
+
+def test_repeat_makes_independent_runs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    suite = Flaky({2})
+    monkeypatch.setattr("evalgate.cli.load_suite", lambda path: suite)
+    assert main(["run", "--suite", "x:Y", "--model", "mockllm/model", "--repeat", "3"]) == 0
+    db = Store(tmp_path / "runs" / "runs.sqlite")
+    got = [db.results(r["run_id"])["c00"]["correct"] for r in db.runs()]
+    assert got == [1, 0, 1] and suite.asked == [True] * 3
