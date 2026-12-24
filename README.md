@@ -30,7 +30,7 @@ Databricks Free Edition models, deterministic scoring, 24 December 2026.
 | llama-4-maverick | 41 | 45 |
 | gpt-oss-120b | 40 | 47 |
 | qwen3-next-80b-a3b-instruct | 40 | 44 |
-| gemma-3-12b | 37 | being rerun |
+| gemma-3-12b | 37 | 38 |
 | gpt-oss-20b | 36 | 46 |
 | llama-3-3-70b-instruct | 33 | 47 |
 | llama-3-1-8b-instruct | 9 | 37 |
