@@ -26,5 +26,6 @@ different verdicts out of 62 on reforma-tributaria. Blocking on any single flip 
 ## Consequences
 
 - The rule is not a significance test. It trades some false alarms for catching rare behaviours;
-  `evalgate run --repeat N` measures how many.
+  `evalgate run --repeat N` measures how many. First measurement, macro-sql on qwen35-122b: over 6
+  uncached runs the 9 critical cases never changed verdict.
 - A baseline that passed a critical case by luck can cause a false alarm.
