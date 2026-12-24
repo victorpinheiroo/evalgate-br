@@ -112,6 +112,23 @@ class Store:
                 for r in c.execute("SELECT * FROM results WHERE run_id = ?", (run_id,))
             }
 
+    def run(self, run_id: str) -> sqlite3.Row:
+        with closing(self._conn()) as c:
+            row = c.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"no run {run_id} in {self.path}")
+        return row
+
+    def latest(self, suite_name: str, model: str, label: str) -> str | None:
+        """Newest run of a suite (any version) for a model and label: the gate's baseline."""
+        with closing(self._conn()) as c:
+            row = c.execute(
+                "SELECT run_id FROM runs WHERE suite LIKE ? || '@%' AND model = ? AND label = ? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (suite_name, model, label),
+            ).fetchone()
+        return row["run_id"] if row else None
+
     def runs(self, suite: str | None = None) -> list[sqlite3.Row]:
         with closing(self._conn()) as c:
             q = (
