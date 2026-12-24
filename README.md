@@ -33,7 +33,7 @@ Databricks Free Edition models, deterministic scoring, 24 December 2026.
 | gemma-3-12b | 37 | being rerun |
 | gpt-oss-20b | 36 | 46 |
 | llama-3-3-70b-instruct | 33 | 47 |
-| llama-3-1-8b-instruct | 9 | running |
+| llama-3-1-8b-instruct | 9 | 37 |
 
 Where the projects had already published results (all of macro-sql, qwen35 on reforma-tributaria),
 evalgate reproduces them case by case: 406 verdicts, 0 differences. Those model responses came
