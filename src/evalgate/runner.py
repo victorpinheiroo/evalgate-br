@@ -4,7 +4,10 @@
 
 The run id is derived from (suite, suite version, model, git sha, prompt versions), so running
 the same thing twice resumes the same run instead of starting over: only cases without a
-successful row are sent to the model.
+successful row are sent to the model. Uncommitted changes are part of the sha. Rows are written as
+each case finishes, so an interrupted run keeps what it had.
+
+Paths are relative to the directory evalgate runs in, i.e. the project being evaluated.
 """
 
 from __future__ import annotations
@@ -22,12 +25,12 @@ from inspect_ai.dataset import Sample
 from inspect_ai.scorer import Score, Target, accuracy, scorer, stderr
 from inspect_ai.solver import Generate, TaskState, generate, solver, system_message
 
-from evalgate.providers import ROOT, prepare, spec
+from evalgate.providers import prepare, spec
 from evalgate.store import Store
 from evalgate.suite import Case, Suite
 
-DB = ROOT / "runs" / "runs.sqlite"
-LOGS = ROOT / "logs"
+DB = Path("runs") / "runs.sqlite"
+LOGS = Path("logs")
 
 
 def load_suite(path: str) -> Suite:
@@ -37,14 +40,17 @@ def load_suite(path: str) -> Suite:
 
 
 def git_sha(cwd: Path | None = None) -> str | None:
+    """Short HEAD sha; "<sha>-<hash of the changes>" when the working tree is dirty."""
+
+    def git(*args: str) -> bytes:
+        return subprocess.run(["git", *args], capture_output=True, cwd=cwd, check=True).stdout
+
     try:
-        return subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=cwd,
-            check=True,
-        ).stdout.strip()
+        sha = git("rev-parse", "--short", "HEAD").decode().strip()
+        changes = git("status", "--porcelain")
+        if changes:
+            sha += "-" + hashlib.sha1(changes + git("diff", "HEAD")).hexdigest()[:6]
+        return sha
     except (OSError, subprocess.CalledProcessError):
         return None
 
@@ -63,13 +69,17 @@ class RunResult:
     errors: int
 
 
-def _scorer_for(suite: Suite, by_id: dict[str, Case]):
+def _scorer_for(suite: Suite, by_id: dict[str, Case], store: Store, rid: str):
     @scorer(metrics=[accuracy(), stderr()])
     def suite_scorer():
         async def score(state: TaskState, target: Target) -> Score:
             case = by_id[str(state.sample_id)]
             output = state.metadata.get("pipeline_output", state.output.completion)
             v = suite.score(case, output)
+            latency = v.latency_ms
+            if latency is None and state.output.time is not None:
+                latency = int(state.output.time * 1000)
+            store.record(rid, case.id, v.correct, v.score, v.answer, None, latency, v.detail)
             return Score(
                 value=1.0 if v.correct else 0.0,
                 answer=v.answer,
@@ -135,11 +145,15 @@ def run(
             else [system_message(suite.system), generate(cache=True)]
         )
         task = Task(
-            dataset=samples, solver=solvers, scorer=_scorer_for(suite, by_id), name=suite.name
+            dataset=samples,
+            solver=solvers,
+            scorer=_scorer_for(suite, by_id, store, rid),
+            name=suite.name,
         )
         logs = inspect_eval(
             task,
-            model=s.inspect_model,
+            # A pipeline calls the model through the project's own client, not through Inspect.
+            model="none/none" if is_pipeline else s.inspect_model,
             log_dir=str(LOGS / suite.name),
             display="none",
             max_connections=s.max_connections,
@@ -148,21 +162,15 @@ def run(
             max_retries=s.max_retries,
             temperature=0,
         )
-        for sample in logs[0].samples or []:
-            sc = (sample.scores or {}).get("suite_scorer")
-            err = sample.error.message[:500] if sample.error else None
-            latency = int((sample.total_time or 0) * 1000)
-            store.record(
-                rid,
-                str(sample.id),
-                None if err or sc is None else sc.value == 1.0,
-                None if sc is None else (sc.metadata or {}).get("score"),
-                None if sc is None else sc.answer,
-                err,
-                latency,
-                None if sc is None else (sc.metadata or {}).get("detail"),
-            )
-    rows = store.results(rid)
+        log = logs[0]
+        if log.status != "success" and not log.samples:
+            raise RuntimeError(log.error.message if log.error else f"eval {log.status}")
+        for sample in log.samples or []:
+            if sample.error:  # finished cases were recorded by the scorer
+                latency = int((sample.total_time or 0) * 1000)
+                error = sample.error.message[:500]
+                store.record(rid, str(sample.id), None, None, None, error, latency)
+    rows = {k: r for k, r in store.results(rid).items() if k in by_id}
     return RunResult(
         rid,
         len(cases),

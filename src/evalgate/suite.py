@@ -10,7 +10,9 @@ Scoring is deterministic by default; `Verdict.detail` carries what the scorer sa
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 
@@ -28,6 +30,17 @@ class Verdict:
     score: float
     answer: str
     detail: dict = field(default_factory=dict)
+    # Model time as the project measured it (a pipeline's own cache hides it from the runner).
+    latency_ms: int | None = None
+
+
+def fingerprint(path: Path) -> str:
+    """Short content hash of a golden set or prompt file, for `version` and `prompts()`.
+
+    An edit that forgot to bump the declared version still changes the run's identity. Line
+    endings are normalized so Windows and Linux checkouts agree.
+    """
+    return hashlib.sha1(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:8]
 
 
 class Suite(Protocol):
@@ -48,7 +61,12 @@ class PromptSuite(Suite, Protocol):
 
 class PipelineSuite(Suite, Protocol):
     async def solve(self, case: Case, model_id: str) -> Any:
-        """Run the project's pipeline for `case` with `model_id`; return what `score` reads."""
+        """Run the project's pipeline for `case` with `model_id`; return what `score` reads.
+
+        Return JSON-serializable data (it goes to the Inspect log). Raise when the provider
+        failed (rate limit, outage): the case is recorded as an error and retried on resume,
+        instead of counting as a wrong answer.
+        """
         ...
 
     def prompts(self) -> dict[str, str]: ...

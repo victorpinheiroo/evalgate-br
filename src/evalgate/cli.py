@@ -3,12 +3,17 @@
 evalgate run --suite evalgate.suites.ncm:NcmSuite --model databricks/databricks-gpt-oss-20b
 evalgate run --suite evalgate.suites.ncm:NcmSuite --all-models
 evalgate runs
+
+Run it from the project being evaluated: suites are importable from that directory, and
+runs/runs.sqlite and logs/ are created there (--db puts several projects in one file).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+from pathlib import Path
 
 from evalgate.providers import all_models
 from evalgate.runner import DB, load_suite, run
@@ -26,11 +31,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--provider", help="with --all-models: only this provider")
     r.add_argument("--label")
     r.add_argument("--limit", type=int)
-    sub.add_parser("runs", help="list recorded runs")
+    ls = sub.add_parser("runs", help="list recorded runs")
+    for c in (r, ls):
+        c.add_argument("--db", type=Path, default=DB)
     a = p.parse_args(argv)
 
     if a.cmd == "runs":
-        for row in Store(DB).runs():
+        for row in Store(a.db).runs():
             print(
                 row["run_id"],
                 row["suite"],
@@ -41,12 +48,13 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
+    sys.path.insert(0, os.getcwd())
     suite = load_suite(a.suite)
     models = a.model or all_models(a.provider)
     failed = 0
     for m in models:
         try:
-            res = run(suite, m, a.label, limit=a.limit)
+            res = run(suite, m, a.label, db=a.db, limit=a.limit)
         except Exception as e:  # one provider down must not stop the others
             print(f"{m}: FAILED {type(e).__name__}: {e}", file=sys.stderr)
             failed += 1

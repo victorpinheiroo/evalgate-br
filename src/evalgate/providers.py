@@ -1,8 +1,8 @@
 """Model ids ("databricks/<endpoint>", "google/<model>") -> Inspect models, credentials, limits.
 
 Credentials never live in code or config: Databricks comes from the CLI profile
-(~/.databrickscfg, `databricks auth login`), Gemini from GEMINI_API_KEY in the environment or a
-git-ignored .env file.
+(~/.databrickscfg, `databricks auth login`), Gemini from GEMINI_API_KEY in the environment, in the
+file named by EVALGATE_ENV_FILE, or in a git-ignored .env in the current directory or above it.
 """
 
 from __future__ import annotations
@@ -14,8 +14,7 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
-CONFIG = ROOT / "config" / "providers.yml"
+CONFIG = Path(__file__).with_name("providers.yml")  # ships inside the package
 
 
 @dataclass(frozen=True)
@@ -64,9 +63,9 @@ def prepare(model_id: str) -> None:
         os.environ["DATABRICKS_BASE_URL"] = f"{w.config.host}/serving-endpoints"
         os.environ["DATABRICKS_API_KEY"] = w.config.authenticate()["Authorization"].split(" ", 1)[1]
     elif s.provider == "google":
-        from dotenv import load_dotenv
+        from dotenv import find_dotenv, load_dotenv
 
-        load_dotenv(ROOT / ".env")
+        load_dotenv(os.environ.get("EVALGATE_ENV_FILE") or find_dotenv(usecwd=True))
         key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if not key:
             raise RuntimeError("GEMINI_API_KEY is not set (see .env.example)")
