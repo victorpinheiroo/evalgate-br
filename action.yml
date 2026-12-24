@@ -1,0 +1,66 @@
+name: evalgate
+description: Run an evaluation suite, compare it with main (paired McNemar), comment, and block on regression.
+# Needs: checkout, uv, the project synced with evalgate installed, and the provider's credentials
+# in env. Permissions: pull-requests: write on pull requests, contents: write on main.
+# Baselines live in runs.sqlite on the repository's `evalgate` branch, written by runs on main.
+inputs:
+  suite:
+    description: "module:Class"
+    required: true
+  model:
+    description: "provider/model"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Fetch the baseline
+      shell: bash
+      run: |
+        mkdir -p runs
+        if git fetch --quiet --depth 1 origin evalgate; then
+          git show FETCH_HEAD:runs.sqlite > runs/runs.sqlite
+        fi
+
+    - name: Run and compare
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+        MODEL: ${{ inputs.model }}
+        GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: |
+        code=0
+        uv run evalgate gate --suite "$SUITE" --model "$MODEL" --label "pr-$PR" \
+          --markdown "$RUNNER_TEMP/evalgate.md" || code=$?
+        [ -f "$RUNNER_TEMP/evalgate.md" ] || exit "$code"
+        cat "$RUNNER_TEMP/evalgate.md" >> "$GITHUB_STEP_SUMMARY"
+        marker=$(head -1 "$RUNNER_TEMP/evalgate.md")
+        id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+          --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
+            -F body=@"$RUNNER_TEMP/evalgate.md" --silent
+        else
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/evalgate.md"
+        fi
+        exit "$code"
+
+    - name: Record the new baseline
+      if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+        MODEL: ${{ inputs.model }}
+        GIT_AUTHOR_NAME: github-actions[bot]
+        GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        GIT_COMMITTER_NAME: github-actions[bot]
+        GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      run: |
+        uv run evalgate run --suite "$SUITE" --model "$MODEL" --label main
+        # A branch with a single file, written without touching the working tree.
+        blob=$(git hash-object -w runs/runs.sqlite)
+        tree=$(printf '100644 blob %s\truns.sqlite\n' "$blob" | git mktree)
+        parent=$(git ls-remote origin refs/heads/evalgate | cut -f1)
+        commit=$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "Baseline for ${GITHUB_SHA::7}")
+        git push --quiet origin "$commit:refs/heads/evalgate"

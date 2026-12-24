@@ -83,4 +83,19 @@ def test_cli_uses_the_latest_main_run_and_returns_the_gate_code(store, tmp_path,
     assert "10/10" in out.read_text(encoding="utf-8")
     assert main(["diff", "main", "good", *db]) == 0
     assert main(["diff", "main", "alone", *db]) == 2
-    assert "no baseline" in capsys.readouterr().err
+    assert "no baseline" in capsys.readouterr().out
+
+
+def test_gate_runs_then_compares_with_main(tmp_path, monkeypatch):
+    from evalgate.suites.ncm import NcmSuite
+
+    monkeypatch.chdir(tmp_path)
+    args = ["--suite", "evalgate.suites.ncm:NcmSuite", "--model", "mockllm/model"]
+    gate = ["gate", *args, "--label", "pr-1", "--markdown", "c.md"]
+    db = Store(tmp_path / "runs" / "runs.sqlite")
+    assert main(gate) == 2 and "no baseline" in (tmp_path / "c.md").read_text()
+    # A main run that got 6 right: the mock model gets none, so the gate must block.
+    write(db, "m", "", suite="ncm-extract@0", model="mockllm/model")
+    for c in NcmSuite().cases()[:6]:
+        db.record("m", c.id, True, 1.0, "x", None, 1)
+    assert main(gate) == 1 and "blocked" in (tmp_path / "c.md").read_text()

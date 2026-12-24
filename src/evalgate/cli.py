@@ -4,6 +4,7 @@ evalgate run --suite evalgate.suites.ncm:NcmSuite --model databricks/databricks-
 evalgate run --suite evalgate.suites.ncm:NcmSuite --all-models
 evalgate runs
 evalgate diff <baseline run> <new run>   exit 1 on a significant regression, 2 if inconclusive
+evalgate gate --suite ... --model ... --label pr-12           run, then diff against main
 
 Run it from the project being evaluated: suites are importable from that directory, and
 runs/runs.sqlite and logs/ are created there (--db puts several projects in one file).
@@ -22,21 +23,34 @@ from evalgate.runner import DB, load_suite, run
 from evalgate.store import Store
 
 
-def diff(a: argparse.Namespace) -> int:
-    store = Store(a.db)
-    base = a.base
+def report(store: Store, base: str, head_id: str, alpha: float, out: Path | None) -> int:
+    """Compare, print, optionally write the comment. `base` is a run id or a label."""
     if base not in {r["run_id"] for r in store.runs()}:
-        head = store.run(a.head)
-        base = store.latest(head["suite"].partition("@")[0], head["model"], a.base)
+        head, label = store.run(head_id), base
+        name = head["suite"].partition("@")[0]
+        base = store.latest(name, head["model"], label)
         if base is None:
-            print(f"no baseline: no run labelled {a.base!r} for {head['model']}", file=sys.stderr)
-            return EXIT["inconclusive"]
-    result = compare(store, base, a.head, a.alpha)
-    text = markdown(result)
+            text = (
+                f"<!-- evalgate:{name} -->\n### evalgate: {name}, **no baseline**\n\n"
+                f"No run labelled `{label}` for `{head['model']}` to compare with.\n"
+            )
+            status = "inconclusive"
+    if base is not None:
+        result = compare(store, base, head_id, alpha)
+        text, status = markdown(result), result.status
     print(text)
-    if a.markdown:
-        a.markdown.write_text(text, encoding="utf-8", newline="\n")
-    return EXIT[result.status]
+    if out:
+        out.write_text(text, encoding="utf-8", newline="\n")
+    return EXIT[status]
+
+
+def gate(a: argparse.Namespace) -> int:
+    suite = load_suite(a.suite)
+    res = run(suite, a.model, a.label, db=a.db)
+    if res.errors:  # free tiers drop requests: one more try for the cases that errored
+        res = run(suite, a.model, a.label, db=a.db)
+    print(f"{res.correct}/{res.total} correct, {res.errors} errors (run {res.run_id})")
+    return report(Store(a.db), a.baseline, res.run_id, a.alpha, a.markdown)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,9 +68,15 @@ def main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("diff", help="paired comparison of two runs; the exit code is the gate")
     d.add_argument("base", help="run id, or a label such as main: its latest run for HEAD's model")
     d.add_argument("head", help="run id")
-    d.add_argument("--alpha", type=float, default=ALPHA)
-    d.add_argument("--markdown", type=Path, help="also write the pull request comment here")
-    for c in (r, ls, d):
+    gt = sub.add_parser("gate", help="run a suite and compare it with the baseline (for CI)")
+    gt.add_argument("--suite", required=True, help="module:Class")
+    gt.add_argument("--model", required=True)
+    gt.add_argument("--label", required=True, help="for this run, e.g. pr-12")
+    gt.add_argument("--baseline", default="main", help="label or run id")
+    for c in (d, gt):
+        c.add_argument("--alpha", type=float, default=ALPHA)
+        c.add_argument("--markdown", type=Path, help="also write the pull request comment here")
+    for c in (r, ls, d, gt):
         c.add_argument("--db", type=Path, default=DB)
     a = p.parse_args(argv)
 
@@ -73,9 +93,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if a.cmd == "diff":
-        return diff(a)
+        return report(Store(a.db), a.base, a.head, a.alpha, a.markdown)
 
     sys.path.insert(0, os.getcwd())
+    if a.cmd == "gate":
+        return gate(a)
+
     suite = load_suite(a.suite)
     models = a.model or all_models(a.provider)
     failed = 0

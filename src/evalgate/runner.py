@@ -156,6 +156,7 @@ def run(
             model="none/none" if is_pipeline else s.inspect_model,
             log_dir=str(LOGS / suite.name),
             display="none",
+            log_level="warning",
             max_connections=s.max_connections,
             max_samples=s.max_connections,
             fail_on_error=False,

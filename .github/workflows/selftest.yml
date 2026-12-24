@@ -1,0 +1,24 @@
+# The action on this repo's demo suite with Inspect's fake model: no credentials, no model calls.
+name: action self-test
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: evalgate-${{ github.ref }}
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+      - run: uv sync --locked
+      - uses: ./
+        with:
+          suite: evalgate.suites.ncm:NcmSuite
+          model: mockllm/model
