@@ -139,8 +139,8 @@ def compare(
 
 
 HEADLINE = {
-    "pass": "no significant regression",
-    "regression": "**significant regression, blocked**",
+    "pass": "no regression found",
+    "regression": "**regression, blocked**",
     "inconclusive": "**inconclusive: cases without a verdict**",
 }
 
