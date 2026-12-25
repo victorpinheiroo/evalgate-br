@@ -66,6 +66,51 @@ def gate(a: argparse.Namespace) -> int:
     return report(store, a.baseline, res.run_id, a.alpha, a.markdown)
 
 
+def judge(a) -> int:
+    from evalgate.judge import (
+        JudgeSuite,
+        calibrate,
+        collect,
+        draw,
+        read_labels,
+        verdicts,
+        write_sample,
+    )
+
+    suite, store = load_suite(a.suite), Store(a.db)
+    if a.action == "calibrate":
+        sample = json.loads(a.sample.read_text(encoding="utf-8"))
+        labels = read_labels(sample, a.labels)
+        wrong = sum(not ok for ok in labels.values())
+        print(f"{len(labels)} labelled, {wrong} wrong")
+        for m in a.judge:
+            got, (lo, hi) = calibrate(sample["strata"], labels, verdicts(store, suite.name, m))
+            caught, alarm = (
+                "n/a" if x is None else f"{x:.0%}" for x in (got.caught, got.false_alarm)
+            )
+            print(
+                f"{m}: agreement {got.agreement:.0%}, kappa {got.kappa:.2f} "
+                f"(95% CI {lo:.2f} to {hi:.2f}), wrong answers caught {caught}, "
+                f"correct answers flagged {alarm} (n={got.n})"
+            )
+        return 0
+
+    items = collect(suite, store, a.label)
+    if a.action == "sample":
+        drawn = draw(items, {m: verdicts(store, suite.name, m) for m in a.judge}, a.n)
+        write_sample(a.out, drawn)
+        for k, s in drawn["strata"].items():
+            print(f"{k}: {len(s['sample'])} of {s['size']}")
+        return 0
+
+    failed = 0
+    for m in a.judge:
+        res = run(JudgeSuite(suite.name, items), m, a.label, db=a.db)
+        print(f"{m}: {res.correct}/{res.total} judged correct, {res.errors} errors ({res.run_id})")
+        failed += res.errors > 0
+    return 1 if failed else 0
+
+
 def leaderboard(a) -> int:
     from evalgate.leaderboard import build, export
 
@@ -124,6 +169,21 @@ def main(argv: list[str] | None = None) -> int:
     bd.add_argument("--out", type=Path, default=Path("site"))
     for c in (ex, bd):
         c.add_argument("--source", type=Path, default=Path("leaderboard"))
+    jd = sub.add_parser("judge", help="LLM judge for answers fixed rules cannot check")
+    jds = jd.add_subparsers(dest="action", required=True)
+    jr = jds.add_parser("run", help="judge the answers of every model's latest labelled run")
+    js = jds.add_parser("sample", help="draw answers for a person to label")
+    js.add_argument("-n", type=int, default=30)
+    jc = jds.add_parser("calibrate", help="compare the judges with the person's labels")
+    jc.add_argument("--labels", type=Path, required=True, help="the labelling sheet's result")
+    for c in (jr, js, jc):
+        c.add_argument("--suite", required=True, help="module:Class")
+        c.add_argument("--judge", action="append", required=True, help="provider/model, repeatable")
+        c.add_argument("--db", type=Path, default=DB)
+    jr.add_argument("--label", default="main", help="judge the runs with this label")
+    js.add_argument("--label", default="main")
+    js.add_argument("--out", type=Path, default=Path("evals/judge"))
+    jc.add_argument("--sample", type=Path, default=Path("evals/judge/sample.json"))
     a = p.parse_args(argv)
 
     if a.cmd == "leaderboard":
@@ -147,6 +207,9 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, os.getcwd())
     if a.cmd == "gate":
         return gate(a)
+
+    if a.cmd == "judge":
+        return judge(a)
 
     suite = load_suite(a.suite)
     models = a.model or all_models(a.provider)
