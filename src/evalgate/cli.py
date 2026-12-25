@@ -13,6 +13,7 @@ runs/runs.sqlite and logs/ are created there (--db puts several projects in one 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -65,6 +66,27 @@ def gate(a: argparse.Namespace) -> int:
     return report(store, a.baseline, res.run_id, a.alpha, a.markdown)
 
 
+def leaderboard(a) -> int:
+    from evalgate.leaderboard import build, export
+
+    if a.action == "build":
+        for path in build(a.source, a.out):
+            print(path)
+        return 0
+    missing = [str(db) for db in a.db if not db.exists()]
+    if missing:
+        print(f"no such database: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    snapshot = export(a.db, a.label or ["main"])
+    a.source.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    text = text.replace('"cases":', '\n"cases":').replace('},"', '},\n"')  # reviewable diffs
+    (a.source / "results.json").write_text(text + "\n", encoding="utf-8", newline="\n")
+    for name, suite in snapshot.items():
+        print(f"{name}@{suite['version']}: {len(suite['models'])} models")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="evalgate")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -93,7 +115,19 @@ def main(argv: list[str] | None = None) -> int:
         c.add_argument("--markdown", type=Path, help="also write the pull request comment here")
     for c in (r, ls, d, gt):
         c.add_argument("--db", type=Path, default=DB)
+    lb = sub.add_parser("leaderboard", help="the public page")
+    lbs = lb.add_subparsers(dest="action", required=True)
+    ex = lbs.add_parser("export", help="snapshot recorded runs into results.json")
+    ex.add_argument("--db", type=Path, action="append", required=True, help="repeatable")
+    ex.add_argument("--label", action="append", help="runs to accept (default: main)")
+    bd = lbs.add_parser("build", help="build the static page from the snapshot")
+    bd.add_argument("--out", type=Path, default=Path("site"))
+    for c in (ex, bd):
+        c.add_argument("--source", type=Path, default=Path("leaderboard"))
     a = p.parse_args(argv)
+
+    if a.cmd == "leaderboard":
+        return leaderboard(a)
 
     if a.cmd == "runs":
         for row in Store(a.db).runs():

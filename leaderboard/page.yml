@@ -1,0 +1,30 @@
+# Texts of the public page. The numbers come from results.json (`evalgate leaderboard export`).
+url: https://github.com/victorpinheiroo/evalgate-br
+suites:
+  macro-sql:
+    url: https://github.com/victorpinheiroo/macro-sql-br
+    pt:
+      title: Perguntas sobre dados econômicos
+      about: >-
+        O modelo lê uma pergunta sobre juros, inflação ou contas públicas e monta o plano da consulta;
+        quem calcula é o SQL. Acerta quando escolhe o caminho certo e o número bate com o publicado.
+        Também precisa pedir esclarecimento ou recusar quando for o caso.
+    en:
+      title: Questions about economic data
+      about: >-
+        The model reads a question in Portuguese about interest rates, inflation or public accounts and
+        plans the query; SQL does the math. It is right when it takes the right route and the number
+        matches the published figure. It also has to ask back or decline when that is the right answer.
+  reforma-tributaria:
+    url: https://github.com/victorpinheiroo/reforma-tributaria-assistant
+    pt:
+      title: Assistente da reforma tributária
+      about: >-
+        O modelo opera um agente que busca na lei e usa a calculadora oficial da Receita. Acerta quando
+        o desfecho é o esperado, cita um dos artigos certos e o valor da calculadora chega à resposta.
+    en:
+      title: Brazilian tax reform assistant
+      about: >-
+        The model drives an agent that searches the law and calls the tax authority's official
+        calculator. It is right when the outcome is the expected one, a correct article is cited and the
+        calculator's amount reaches the answer.

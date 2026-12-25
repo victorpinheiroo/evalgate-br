@@ -3,9 +3,9 @@
 A free-model leaderboard for real Portuguese-language data tasks, and the CI gate that blocks a
 pull request when a prompt change makes things measurably worse.
 
-> Status: milestone 3 of 5. The gate is a required check on both projects' pull requests; the public
-> leaderboard is next. "Eval gate" is the common name of the pattern; this project is not related to
-> the EvalGate product.
+> Status: milestone 4 of 5. The gate is a required check on both projects' pull requests and the
+> leaderboard is public; the calibrated judge is next. "Eval gate" is the common name of the
+> pattern; this project is not related to the EvalGate product.
 
 ## What it evaluates
 
@@ -20,20 +20,26 @@ evalgate as a dev dependency pinned to a tag.
 
 All scoring is deterministic: no LLM judge decides whether a case passed.
 
-## First results
+## Leaderboard
 
-Databricks Free Edition models, deterministic scoring, 24 December 2026.
+**[victorpinheiroo.github.io/evalgate-br](https://victorpinheiroo.github.io/evalgate-br/en/)**
+([em português](https://victorpinheiroo.github.io/evalgate-br/)): 8 free models on both suites, with
+confidence intervals and a paired test against the leader.
 
-| model | macro-sql (43) | reforma-tributaria (62) |
-| --- | --- | --- |
-| qwen35-122b-a10b | **42** | **52** |
-| llama-4-maverick | 41 | 45 |
-| gpt-oss-120b | 40 | 47 |
-| qwen3-next-80b-a3b-instruct | 40 | 44 |
-| gemma-3-12b | 37 | 38 |
-| gpt-oss-20b | 36 | 46 |
-| llama-3-3-70b-instruct | 33 | 47 |
-| llama-3-1-8b-instruct | 9 | 37 |
+gpt-oss-120b reaches 93% of the accuracy of the best model tested, qwen35-122b-a10b, averaged over
+the two suites. On most rows the difference from the leader is not statistically proven: 43 and 62
+questions separate good from bad, not first from second.
+
+The page is built from [results.json](leaderboard/results.json), a committed snapshot with the
+verdict of every case. To refresh it after new runs:
+
+```bash
+uv run evalgate leaderboard export --db ../macro-sql-br/runs/runs.sqlite \
+    --db ../reforma-tributaria-assistant/runs/runs.sqlite
+uv run evalgate leaderboard build      # writes site/
+```
+
+Rate limiting is not measured on its own: the clients retry and the wait counts as model time.
 
 Where the projects had already published results (all of macro-sql, qwen35 on reforma-tributaria),
 evalgate reproduces them case by case: 406 verdicts, 0 differences. Those model responses came

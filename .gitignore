@@ -19,3 +19,4 @@ logs/
 spike/.venv-*/
 spike/logs-*/
 .deepeval/
+site/
