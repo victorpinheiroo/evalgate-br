@@ -112,11 +112,18 @@ def verdicts(store: Store, project: str, judge: str) -> dict[str, bool]:
     raise KeyError(f"{judge} has not judged {project}")
 
 
-def draw(items: list[Item], judges: dict[str, dict[str, bool]], n: int, seed: int = 7) -> dict:
+def draw(
+    items: list[Item],
+    judges: dict[str, dict[str, bool]],
+    n: int,
+    seed: int = 7,
+    avoid: frozenset[str] = frozenset(),
+) -> dict:
     """Items for a person to label: the same number per stratum of judge verdicts.
 
     Wrong answers are rare, so a plain random sample would say little about catching them. The
     stratum sizes are kept, and `calibrate` uses them to weigh the labels back to the whole.
+    `avoid` holds item or case ids to use only when their stratum has nothing else left.
     """
     strata: dict[str, list[Item]] = {}
     for item in items:
@@ -132,7 +139,13 @@ def draw(items: list[Item], judges: dict[str, dict[str, bool]], n: int, seed: in
         for key in sorted(pools, key=lambda k: len(chosen[k])):
             if pools[key] and sum(map(len, chosen.values())) < n:
                 # the question labelled least so far, so one question does not dominate
-                pick = min(pools[key], key=lambda i: seen.get(i.id.partition("|")[0], 0))
+                pick = min(
+                    pools[key],
+                    key=lambda i: (
+                        i.id in avoid or i.id.partition("|")[0] in avoid,
+                        seen.get(i.id.partition("|")[0], 0),
+                    ),
+                )
                 pools[key].remove(pick)
                 chosen[key].append(pick)
                 question = pick.id.partition("|")[0]
@@ -210,11 +223,14 @@ h3{font-size:.9rem;color:var(--soft);font-weight:500;margin:0 0 .3rem}
 .text{white-space:pre-wrap;overflow-wrap:anywhere}
 .law{background:var(--box);border-radius:6px;padding:.8rem 1rem;max-height:26rem;overflow:auto;
 font-size:.93rem}
+.law p{margin:0}summary{cursor:pointer;color:var(--soft);margin-top:.6rem}
+.pick b{display:block;font-weight:600}.pick small{color:var(--soft)}
 fieldset{border:0;padding:0;margin:1rem 0 0;display:flex;gap:.6rem;flex-wrap:wrap}
-label.pick{border:1px solid var(--line);border-radius:6px;padding:.45rem .9rem;cursor:pointer}
+label.pick{flex:1 1 13rem;border:1px solid var(--line);border-radius:6px;
+padding:.45rem .9rem;cursor:pointer}
 label.pick:has(input:checked){border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}
 label.pick:has(input:focus-visible){outline:2px solid var(--mark);outline-offset:2px}
-input[type=text]{flex:1 1 16rem;font:inherit;color:inherit;background:transparent;
+input[type=text]{flex:1 1 100%%;font:inherit;color:inherit;background:transparent;
 border:1px solid var(--line);border-radius:6px;padding:.45rem .7rem}
 footer{position:fixed;inset:auto 0 0 0;background:var(--bg);border-top:1px solid var(--line);
 padding:.8rem 1.25rem;display:flex;gap:1rem;align-items:center;justify-content:center}
@@ -226,18 +242,21 @@ cursor:pointer}
 <p><strong>Marque “Errada” se</strong> a resposta afirma algo que a lei contradiz ou não sustenta,
 não responde ao que foi perguntado, ou deixa de fora uma condição, exceção ou data que mudaria o
 entendimento de quem lê. Estilo ruim, repetição e pequenas omissões não contam.</p>
-<p>Na dúvida, escolha o lado mais provável e escreva o porquê. As marcações ficam salvas neste
+<p>Não é preciso conhecer a lei: basta comparar os dois textos. Se não der para decidir, marque
+“Não sei”, que é melhor do que chutar. As marcações ficam salvas neste
 navegador; dá para parar e voltar.</p></div>
 %(cards)s</main><footer><span id="count"></span><button id="copy">Copiar resultado</button></footer>
 <script>
 const KEY="evalgate-labels-%(key)s",total=%(total)d;
 const got=JSON.parse(localStorage.getItem(KEY)||"{}");
-const done=()=>Object.values(got).filter(x=>"ok" in x).length;
+const done=()=>Object.values(got).filter(x=>"ok" in x||x.pular).length;
 const count=()=>{document.getElementById("count").textContent=done()+" de "+total+" avaliadas"};
 document.querySelectorAll("article").forEach(a=>{const id=a.dataset.id,g=got[id]||{};
- a.querySelectorAll("input[type=radio]").forEach(r=>{r.checked="ok" in g&&g.ok===(r.value==="1");
-  r.onchange=()=>{got[id]={...got[id],ok:r.value==="1"};save()}});
  const t=a.querySelector("input[type=text]");t.value=g.nota||"";
+ a.querySelectorAll("input[type=radio]").forEach(r=>{
+  r.checked=r.value===("ok" in g?(g.ok?"1":"0"):g.pular?"":"none");
+  r.onchange=()=>{const nota=t.value;got[id]=r.value===""?{pular:true,nota}:{ok:r.value==="1",nota};
+   save()}});
  t.oninput=()=>{got[id]={...got[id],nota:t.value};save()}});
 function save(){localStorage.setItem(KEY,JSON.stringify(got));count()}
 document.getElementById("copy").onclick=async e=>{const text=JSON.stringify(got);
@@ -249,16 +268,32 @@ count();
 """
 
 
+def _law(reference: str) -> str:
+    """The first article open; the others, which the answer may also cite, one click away."""
+    first, *others = reference.split("\n\n")
+    more = "".join(
+        f"<details><summary>{escape(' '.join(o.splitlines()[:2])[:90])}…</summary>"
+        f"<p>{escape(o)}</p></details>"
+        for o in others
+    )
+    return f"<p>{escape(first)}</p>{more}"
+
+
 def sheet(items: list[Item]) -> str:
     """A page for one person to label the sample. It hides which model wrote each answer and what
     the judges said; ids are positions, so they do not give the model away either."""
     cards = "".join(
         f'<article data-id="{k}"><h2>{k}. {escape(i.question)}</h2><div class="cols"><div>'
         f'<h3>Resposta</h3><div class="text">{escape(i.answer)}</div></div><div>'
-        f'<h3>Texto da lei</h3><div class="text law" tabindex="0">{escape(i.reference)}</div></div>'
+        f'<h3>Texto da lei</h3><div class="text law" tabindex="0">{_law(i.reference)}</div></div>'
         f'</div><fieldset aria-label="Resposta {k}">'
-        f'<label class="pick"><input type="radio" name="r{k}" value="1"> Correta</label>'
-        f'<label class="pick"><input type="radio" name="r{k}" value="0"> Errada</label>'
+        f'<label class="pick"><input type="radio" name="r{k}" value="1"> <span><b>Correta</b>'
+        "<small>A lei mostrada confirma o que ela diz.</small></span></label>"
+        f'<label class="pick"><input type="radio" name="r{k}" value="0"> <span><b>Errada</b>'
+        "<small>Contradiz a lei, não responde à pergunta ou engana por omissão.</small>"
+        "</span></label>"
+        f'<label class="pick"><input type="radio" name="r{k}" value=""> <span><b>Não sei</b>'
+        "<small>Não dá para decidir com este texto.</small></span></label>"
         f'<input type="text" aria-label="Por quê (opcional)" placeholder="Por quê (opcional)">'
         f"</fieldset></article>"
         for k, i in enumerate(items, 1)

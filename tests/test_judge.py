@@ -74,6 +74,15 @@ def test_draw_balances_the_strata():
     assert len({i.id for i in got["items"]}) == 30
 
 
+def test_draw_prefers_answers_not_labelled_before():
+    pool = items(20)
+    votes = {"j": {i.id: k >= 3 for k, i in enumerate(pool)}}
+    before = {i.id for i in draw(pool, votes, 8)["items"]}
+    again = draw(pool, votes, 8, avoid=frozenset(before))
+    reused = {i.id for i in again["items"]} & before
+    assert reused == {i.id for i in pool[:3]}  # that stratum has nothing else
+
+
 def test_calibration_weighs_the_sample_back_to_all_answers():
     # 90 answers called correct (1 of 10 sampled is really wrong), 10 called wrong (8 of 10 are).
     strata = {
@@ -103,5 +112,5 @@ def test_the_sheet_is_blind_escaped_and_reads_back(tmp_path):
     write_sample(tmp_path, {"strata": {}, "items": pool})
     sample = json.loads((tmp_path / "sample.json").read_text(encoding="utf-8"))
     labels = tmp_path / "labels.json"
-    labels.write_text('{"1": {"ok": false, "nota": "x"}, "2": {"nota": "sem voto"}}')
+    labels.write_text('{"1": {"ok": false, "nota": "x"}, "2": {"pular": true}}')
     assert read_labels(sample, labels) == {"q1|databricks/secret": False}

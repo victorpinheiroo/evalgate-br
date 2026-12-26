@@ -97,7 +97,13 @@ def judge(a) -> int:
 
     items = collect(suite, store, a.label)
     if a.action == "sample":
-        drawn = draw(items, {m: verdicts(store, suite.name, m) for m in a.judge}, a.n)
+        avoid = set()
+        for x in a.avoid:
+            path = Path(x)
+            known = json.loads(path.read_text(encoding="utf-8")) if path.suffix == ".json" else None
+            avoid.update(known["order"] if known else [x])
+        judges = {m: verdicts(store, suite.name, m) for m in a.judge}
+        drawn = draw(items, judges, a.n, a.seed, frozenset(avoid))
         write_sample(a.out, drawn)
         for k, s in drawn["strata"].items():
             print(f"{k}: {len(s['sample'])} of {s['size']}")
@@ -182,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
         c.add_argument("--db", type=Path, default=DB)
     jr.add_argument("--label", default="main", help="judge the runs with this label")
     js.add_argument("--label", default="main")
+    js.add_argument("--seed", type=int, default=7)
+    js.add_argument(
+        "--avoid", action="append", default=[], help="item or case id, or an earlier sample.json"
+    )
     js.add_argument("--out", type=Path, default=Path("evals/judge"))
     jc.add_argument("--sample", type=Path, default=Path("evals/judge/sample.json"))
     a = p.parse_args(argv)
