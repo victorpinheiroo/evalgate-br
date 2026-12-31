@@ -1,6 +1,7 @@
-# ADR 3: an LLM judge, calibrated and kept out of the gate
+# ADR 3: an LLM judge, calibrated before it is trusted, and kept out of the gate
 
-Date: 2026-12-25. Status: accepted; calibration pending.
+Date: 2026-12-25, updated 2026-12-31. Status: accepted. The judge is **experimental: it has not been
+calibrated**, so none of its results are reported.
 
 ## Context
 
@@ -25,8 +26,20 @@ answers on the leaderboard passed this way.
 - The candidates are gpt-oss-120b and llama-3-3-70b-instruct. qwen35-122b leads the leaderboard and
   would judge its own answers; Inspect also cannot parse the block format it answers in.
 
+## State of the calibration
+
+The first round of 30 human labels was discarded. A check against the articles shown on the sheet
+found at least 6 labels that contradict them, so agreement with those labels says nothing about the
+judges. Correcting only the odd ones, already knowing the judges' verdicts, would have inflated the
+agreement. The sheet now repeats the criterion on every answer and lets the reader abstain, and
+`evalgate judge sample --avoid` draws answers not labelled before. A second round has not been done.
+
+Until one is, a judge verdict is a hint for a person reading answers, not a measurement.
+
 ## Consequences
 
+- The accuracy on the leaderboard keeps its gap for questions about the law: it counts outcome and
+  citation, not whether every sentence is right.
 - 30 labels from one person give a wide interval: enough to reject a bad judge, not to rank two good
   ones.
 - Both candidates also wrote some of the answers they read.
