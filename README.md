@@ -89,6 +89,11 @@ repository's `evalgate` branch, pull requests are compared with it, commented on
 - **It blocks a real regression.** [macro-sql-br#3](https://github.com/victorpinheiroo/macro-sql-br/pull/3)
   tells the planner to always answer. Accuracy only went from 42 to 41 of 43 (p = 0.50), but two
   questions that must be asked back failed twice, and the merge is blocked.
+- **It lets harmless changes through.** [macro-sql-br#2](https://github.com/victorpinheiroo/macro-sql-br/pull/2)
+  adds one example to the prompt: 42 to 43 of 43, nothing broke.
+  [macro-sql-br#1](https://github.com/victorpinheiroo/macro-sql-br/pull/1) shortens it: 42 to 41, two
+  broke and one was fixed (p = 0.50), none critical. That passes, but it is not proof of no harm: 43
+  questions cannot tell a small loss from noise.
 - **It stayed quiet on noise.** The unchanged macro-sql prompt, run 6 times without cache on
   qwen35-122b, scored 42, 42, 42, 42, 42 and 41. Three cases changed verdict between runs, none of
   them critical, and none of the 30 baseline/change pairings of those runs would have been blocked.

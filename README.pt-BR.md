@@ -50,7 +50,9 @@ cada frase.
 - Sem respostas suficientes, o resultado é "inconclusivo" e o pull request não passa.
 
 A demonstração está no [macro-sql-br#3](https://github.com/victorpinheiroo/macro-sql-br/pull/3): o
-prompt manda sempre responder, o modelo para de perguntar "qual Selic?", e o merge fica travado.
+prompt manda sempre responder, o modelo para de perguntar "qual Selic?", e o merge fica travado. Já o
+[macro-sql-br#2](https://github.com/victorpinheiroo/macro-sql-br/pull/2), que só acrescenta um exemplo
+ao prompt, passa: de 42 para 43 acertos em 43, sem nenhuma quebra.
 
 ## O juiz (experimental)
 
