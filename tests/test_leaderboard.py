@@ -1,9 +1,11 @@
 import json
+from pathlib import Path
 
 import pytest
 
 from evalgate.cli import main
-from evalgate.leaderboard import export, holm, overall, rank, wilson
+from evalgate.leaderboard import build, export, holm, overall, rank, wilson
+from evalgate.providers import all_models
 from evalgate.store import Store
 
 
@@ -82,3 +84,10 @@ def test_the_committed_snapshot_builds_both_pages(tmp_path):
 def test_export_does_not_create_a_missing_database(tmp_path):
     assert main(["leaderboard", "export", "--db", str(tmp_path / "no.sqlite")]) == 2
     assert not (tmp_path / "no.sqlite").exists()
+
+
+def test_the_page_says_when_a_measured_model_is_retired(tmp_path):
+    pt, en = (p.read_text(encoding="utf-8") for p in build(Path("leaderboard"), tmp_path))
+    assert "llama-3-1-8b-instruct:</strong> o Databricks desliga este modelo em 31/01/2027" in pt
+    assert "Databricks retires this model on 2027-01-31" in en
+    assert not any("llama-3-1-8b" in m for m in all_models())  # no new runs

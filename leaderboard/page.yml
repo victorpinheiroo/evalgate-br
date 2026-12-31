@@ -1,5 +1,8 @@
 # Texts of the public page. The numbers come from results.json (`evalgate leaderboard export`).
 url: https://github.com/victorpinheiroo/evalgate-br
+# Models the provider is withdrawing, and when. Their result stays; it can no longer be repeated.
+retired:
+  databricks/databricks-meta-llama-3-1-8b-instruct: "2027-01-31"
 suites:
   macro-sql:
     url: https://github.com/victorpinheiroo/macro-sql-br

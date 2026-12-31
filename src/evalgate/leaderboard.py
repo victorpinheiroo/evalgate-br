@@ -155,6 +155,8 @@ TEXT = {
             "<strong>Uma rodada por modelo.</strong> Os modelos variam um pouco entre rodadas, e "
             "os prompts foram desenvolvidos com o modelo que lidera, o que pode favorecê-lo.",
         ),
+        "retired": "<strong>{model}:</strong> o Databricks desliga este modelo em {date}. O "
+        "resultado fica como registro; depois dessa data não dá para repetir a medição.",
         "gate_title": "E este PR piorou?",
         "gate": "As mesmas perguntas rodam em cada pull request dos dois projetos que possa mudar "
         "as respostas, e o portão bloqueia a piora. Um prompt que mandava “sempre responder” "
@@ -198,6 +200,8 @@ TEXT = {
             "<strong>One run per model.</strong> Models vary a little between runs, and the "
             "prompts were developed with the leading model, which may favour it.",
         ),
+        "retired": "<strong>{model}:</strong> Databricks retires this model on {date}. Its result "
+        "stays as a record; it cannot be measured again after that.",
         "gate_title": "Did this pull request make it worse?",
         "gate": "The same questions run on every pull request of the two projects that could "
         "change the answers, and the gate blocks a regression. A prompt saying “always answer” "
@@ -293,13 +297,16 @@ def _table(rows: list[Row], lang: str) -> str:
     return "".join(out) + "</tbody></table>"
 
 
+def _date(iso: str, lang: str) -> str:
+    return "/".join(reversed(iso.split("-"))) if lang == "pt" else iso
+
+
 def page(results: dict, config: dict, lang: str) -> str:
     t = TEXT[lang]
     ranks = {name: rank(results[name]) for name in config["suites"]}
     (best, top), (second, runner_up) = overall(ranks)[:2]
     dates = [m["date"] for s in results.values() for m in s["models"].values()]
-    year, month, day = max(dates).split("-")
-    date = f"{day}/{month}/{year}" if lang == "pt" else max(dates)
+    date = _date(max(dates), lang)
     sizes = (" e " if lang == "pt" else " and ").join(str(r[0].n) for r in ranks.values())
     sections = []
     for name, rows in ranks.items():
@@ -312,7 +319,12 @@ def page(results: dict, config: dict, lang: str) -> str:
     headline = t["headline"].format(
         second=escape(short(second)), best=escape(short(best)), share=f"{100 * runner_up / top:.0f}"
     )
-    notes = "".join(f"<li>{n.format(sizes=sizes)}</li>" for n in t["notes"])
+    notes = [n.format(sizes=sizes) for n in t["notes"]]
+    notes += [
+        t["retired"].format(model=escape(short(m)), date=_date(day, lang))
+        for m, day in config.get("retired", {}).items()
+    ]
+    notes = "".join(f"<li>{n}</li>" for n in notes)
     lead = t["lead"].format(n=max(len(r) for r in ranks.values()))
     return f"""<!doctype html>
 <html lang="{t["lang"]}"><head><meta charset="utf-8">

@@ -7,7 +7,6 @@ databricks:
   models:
     - databricks-meta-llama-3-3-70b-instruct
     - databricks-llama-4-maverick
-    - databricks-meta-llama-3-1-8b-instruct
     - databricks-gpt-oss-120b
     - databricks-gpt-oss-20b
     - databricks-qwen3-next-80b-a3b-instruct
