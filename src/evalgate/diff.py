@@ -15,6 +15,7 @@ of its own, "<run id>-retry".
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass, field
 from math import comb, sqrt
 from typing import Literal
@@ -115,7 +116,13 @@ def compare(
     if base["model"] != head["model"]:
         notes.append(f"The model changed: {base['model']} -> {head['model']}.")
     if missing:
-        notes.append(f"No verdict in the new run: {', '.join(missing)}.")
+        listed = ", ".join(missing) if len(missing) <= 10 else f"{len(missing)} cases"
+        notes.append(f"No verdict in the new run: {listed}.")
+        rows = store.results(head_id)
+        errors = Counter(rows[i]["error"] for i in missing if i in rows and rows[i]["error"])
+        if errors:  # usually the provider is down: say so, instead of leaving it to the logs
+            text, times = errors.most_common(1)[0]
+            notes.append(f"Most common error, {times} of {len(missing)}: `{_cell(text[:200])}`")
     old, new = json.loads(base["prompts"] or "{}"), json.loads(head["prompts"] or "{}")
     changed = [k for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)]
     if changed:

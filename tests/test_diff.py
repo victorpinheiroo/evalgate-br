@@ -177,3 +177,12 @@ def test_repeat_makes_independent_runs(tmp_path, monkeypatch):
     db = Store(tmp_path / "runs" / "runs.sqlite")
     got = [db.results(r["run_id"])["c00"]["correct"] for r in db.runs()]
     assert got == [1, 0, 1] and suite.asked == [True] * 3
+
+
+def test_a_provider_outage_is_named_in_the_comment(store):
+    write(store, "base", "1" * 20)
+    write(store, "head", "e" * 20, "pr")
+    d = compare(store, "base", "head")
+    assert d.status == "inconclusive"
+    assert "- No verdict in the new run: 20 cases." in markdown(d)
+    assert "- Most common error, 20 of 20: `429`" in markdown(d)

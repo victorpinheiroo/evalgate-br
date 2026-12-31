@@ -1,11 +1,32 @@
 # evalgate-br
 
+[Português](README.pt-BR.md) · **[Leaderboard](https://victorpinheiroo.github.io/evalgate-br/en/)**
+
 A free-model leaderboard for real Portuguese-language data tasks, and the CI gate that blocks a
 pull request when a prompt change makes things measurably worse.
 
-> Status: milestone 4 of 5. The gate is a required check on both projects' pull requests and the
-> leaderboard is public; the calibrated judge is next. "Eval gate" is the common name of the
-> pattern; this project is not related to the EvalGate product.
+## Headline numbers
+
+| | |
+| --- | --- |
+| Best free model tested | qwen35-122b-a10b: 42/43 on economic data, 52/62 on tax law |
+| Runner-up | gpt-oss-120b, at **93%** of the leader's accuracy, averaged over the two tasks |
+| Planted regression ("always answer") | **blocked**, although accuracy only fell from 42 to 41 of 43 |
+| False alarms, same prompt repeated 6 times | **0 of 30** comparisons would have been blocked |
+
+```mermaid
+flowchart LR
+  A["macro-sql-br<br/>43 questions"] --> R
+  C["reforma-tributaria-assistant<br/>62 questions"] --> R
+  R["runner<br/>8 free models, retry, resume"] --> S["fixed-rule scoring"]
+  S --> DB[("runs.sqlite")]
+  DB --> L["leaderboard<br/>GitHub Pages"]
+  DB --> G["paired diff<br/>McNemar + critical cases"]
+  G --> P["pull request comment<br/>pass / blocked / inconclusive"]
+```
+
+The gate is a required check on both projects' pull requests. "Eval gate" is the common name of the
+pattern; this project is not related to the EvalGate product.
 
 ## What it evaluates
 
@@ -18,7 +39,9 @@ evalgate as a dev dependency pinned to a tag.
 | `rtc.evalgate_suite:ReformaSuite` | [reforma-tributaria-assistant](https://github.com/victorpinheiroo/reforma-tributaria-assistant) | 62 | the outcome matches, an expected article is cited, and the calculator's amounts reach the answer |
 | `evalgate.suites.ncm:NcmSuite` | this repo (demo) | 20 | the NCM code extracted is exact |
 
-All scoring is deterministic: no LLM judge decides whether a case passed.
+All scoring is deterministic: no LLM judge decides whether a case passed. The price is a gap on
+reforma-tributaria: an explanation of the law passes on its outcome and citation, without anyone
+checking every sentence.
 
 ## Leaderboard
 
@@ -72,6 +95,23 @@ repository's `evalgate` branch, pull requests are compared with it, commented on
   Six runs of one model on one suite is a small sample: it shows false alarms are not common, not
   how rare they are. `evalgate run --repeat N` repeats the measurement.
 
+## The judge (experimental)
+
+`evalgate judge` has an LLM read the answers fixed rules cannot check, next to the full text of the
+articles, and builds a blind sheet for a person to label a sample. **It has not been calibrated**: the
+first round of labels did not hold up against the articles and was discarded, so no agreement figure
+and no judge result is reported. It never affects the leaderboard or the gate
+([ADR 3](docs/adr/0003-calibrated-judge.md)).
+
+## Limits
+
+- One run per model on the leaderboard, on one provider (Databricks Free Edition). The Gemini client
+  has offline tests only; it has not been run against the live API.
+- The prompts were developed with the leading model, which may favour it.
+- False alarms were measured on one model and one suite.
+- The free tier can refuse every call for a while. The gate then reports "inconclusive" and does not
+  pass the pull request; it has to be run again.
+
 ## Quickstart
 
 ```bash
@@ -90,14 +130,15 @@ environment, from the file named by `EVALGATE_ENV_FILE`, or from a git-ignored `
 
 A suite is a class with `name`, `version`, `prompts()`, `cases()` and `score(case, output)`, plus
 either `system` (one model call per case, made by evalgate) or `async solve(case, model_id)` (your
-own pipeline answers, bypassing its response cache when `self.fresh` is true). See [suite.py](src/evalgate/suite.py).
+own pipeline answers, bypassing its response cache when `self.fresh` is true). See
+[suite.py](src/evalgate/suite.py).
 
 ```toml
 [dependency-groups]
 dev = ["evalgate-br"]
 
 [tool.uv.sources]
-evalgate-br = { git = "https://github.com/victorpinheiroo/evalgate-br", tag = "v0.4.1" }
+evalgate-br = { git = "https://github.com/victorpinheiroo/evalgate-br", tag = "v0.5.2" }
 ```
 
 Then, from the project's directory: `uv run evalgate run --suite package.module:Class --all-models`.
